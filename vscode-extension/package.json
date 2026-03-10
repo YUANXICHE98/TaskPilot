@@ -1,0 +1,148 @@
+{
+  "name": "taskpilot",
+  "displayName": "TaskPilot - AI Task Decomposer",
+  "description": "将复杂项目拆解为AI可执行任务",
+  "version": "0.1.0",
+  "publisher": "taskpilot",
+  "icon": "images/icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "AI",
+    "task",
+    "decompose",
+    "agent",
+    "productivity"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/taskpilot/vscode-extension"
+  },
+  "license": "MIT",
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:taskpilotSidebar"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "taskpilot.decompose",
+        "title": "TaskPilot: 拆解任务",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "taskpilot.openPanel",
+        "title": "TaskPilot: 打开面板",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "taskpilot.decomposeSelection",
+        "title": "TaskPilot: 拆解选中内容",
+        "icon": "$(selection)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "taskpilot.decomposeSelection",
+          "when": "editorHasSelection",
+          "group": "taskpilot"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "taskpilot.decompose"
+        },
+        {
+          "command": "taskpilot.openPanel"
+        },
+        {
+          "command": "taskpilot.decomposeSelection",
+          "when": "editorHasSelection"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "taskpilot",
+          "title": "TaskPilot",
+          "icon": "$(checklist)"
+        }
+      ]
+    },
+    "views": {
+      "taskpilot": [
+        {
+          "id": "taskpilotSidebar",
+          "name": "任务拆解",
+          "type": "webview"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "taskpilot.decompose",
+        "key": "ctrl+shift+t",
+        "mac": "cmd+shift+t"
+      },
+      {
+        "command": "taskpilot.decomposeSelection",
+        "key": "ctrl+shift+d",
+        "mac": "cmd+shift+d",
+        "when": "editorHasSelection"
+      }
+    ],
+    "configuration": {
+      "title": "TaskPilot",
+      "properties": {
+        "taskpilot.apiBaseUrl": {
+          "type": "string",
+          "default": "https://api.deepseek.com",
+          "description": "LLM API Base URL (OpenAI compatible)"
+        },
+        "taskpilot.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API Key for LLM service"
+        },
+        "taskpilot.model": {
+          "type": "string",
+          "default": "deepseek-chat",
+          "description": "Model name to use for decomposition"
+        },
+        "taskpilot.decompositionDepth": {
+          "type": "string",
+          "enum": ["simple", "detailed", "deep"],
+          "default": "detailed",
+          "description": "Default task decomposition depth"
+        },
+        "taskpilot.enableTeamMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable team collaboration features"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node ./out/test/runTest.js",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0",
+    "@vscode/vsce": "^2.22.0"
+  }
+}

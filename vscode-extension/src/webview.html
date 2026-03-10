@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<!--
+  TaskPilot VS Code Webview
+  Simplified TaskPilot UI for VS Code panels.
+
+  This file is loaded by extension.ts / sidebar.ts.
+  All LLM API calls are proxied through the extension host via postMessage
+  to keep API keys out of the webview context and avoid CSP issues.
+
+  VS Code CSS variables are used throughout for automatic theme adaptation.
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!--
+    CSP and nonce are injected by extension.ts at runtime.
+    Do NOT add inline scripts or external CDN links here.
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskPilot</title>
+  <style>
+    /* ── Reset & Base ─────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, sans-serif);
+      font-size: var(--vscode-font-size, 13px);
+      background: var(--vscode-editor-background, #1e1e1e);
+      color: var(--vscode-editor-foreground, #d4d4d4);
+      padding: 0;
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────────────── */
+    .tp-layout {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .tp-header {
+      padding: 12px 20px 10px;
+      border-bottom: 1px solid var(--vscode-panel-border, rgba(255,255,255,0.1));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .tp-logo { font-size: 18px; }
+    .tp-brand { font-size: 15px; font-weight: 700; }
+    .tp-tagline { font-size: 11px; opacity: 0.5; margin-left: auto; }
+
+    .tp-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+    }
+
+    /* ── Input area ───────────────────────────────────────────────────── */
+    .input-section { margin-bottom: 14px; }
+    .input-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      opacity: 0.6;
+      margin-bottom: 6px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      resize: vertical;
+      background: var(--vscode-input-background, rgba(255,255,255,0.05));
+      color: var(--vscode-input-foreground, inherit);
+      border: 1px solid var(--vscode-input-border, rgba(255,255,255,0.15));
+      border-radius: 4px;
+      padding: 10px;
+      font-size: 12px;
+      font-family: inherit;
+      line-height: 1.6;
+    }
+    textarea:focus {
+      outline: 1px solid var(--vscode-focusBorder, #007acc);
+      border-color: transparent;
+    }
+
+    /* ── Controls ─────────────────────────────────────────────────────── */
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    select {
+      background: var(--vscode-dropdown-background, rgba(255,255,255,0.05));
+      color: var(--vscode-dropdown-foreground, inherit);
+      border: 1px solid var(--vscode-dropdown-border, rgba(255,255,255,0.15));
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button {
+      background: var(--vscode-button-background, #0e639c);
+      color: var(--vscode-button-foreground, #fff);
+      border: none;
+      border-radius: 4px;
+      padding: 6px 14px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    button:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+    button.secondary {
+      background: var(--vscode-button-secondaryBackground, rgba(255,255,255,0.1));
+      color: var(--vscode-button-secondaryForeground, inherit);
+    }
+    button.secondary:hover {
+      background: var(--vscode-button-secondaryHoverBackground, rgba(255,255,255,0.15));
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ── Streaming output ─────────────────────────────────────────────── */
+    .stream-area {
+      background: var(--vscode-textCodeBlock-background, rgba(0,0,0,0.3));
+      border: 1px solid var(--vscode-panel-border, rgba(255,255,255,0.1));
+      border-radius: 4px;
+      padding: 12px;
+      margin-bottom: 14px;
+      font-size: 11px;
+      display: none;
+    }
+    .stream-area.visible { display: block; }
+    .stream-status {
+      font-size: 11px;
+      opacity: 0.7;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stream-text {
+      white-space: pre-wrap;
+      font-family: var(--vscode-editor-font-family, 'Consolas', monospace);
+      font-size: 11px;
+      max-height: 200px;
+      overflow-y: auto;
+      opacity: 0.85;
+    }
+
+    /* ── Task tree ────────────────────────────────────────────────────── */
+    .task-tree-section { margin-bottom: 14px; }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .section-title { font-size: 12px; font-weight: 600; }
+    .task-count {
+      font-size: 10px;
+      background: var(--vscode-badge-background, rgba(255,255,255,0.15));
+      color: var(--vscode-badge-foreground, inherit);
+      border-radius: 8px;
+      padding: 1px 7px;
+    }
+    .task-list { display: flex; flex-direction: column; gap: 5px; }
+    .task-card {
+      background: var(--vscode-list-hoverBackground, rgba(255,255,255,0.03));
+      border: 1px solid var(--vscode-panel-border, rgba(255,255,255,0.08));
+      border-left: 3px solid var(--vscode-focusBorder, #007acc);
+      border-radius: 3px;
+      padding: 8px 10px;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .task-card:hover { background: var(--vscode-list-activeSelectionBackground, rgba(255,255,255,0.07)); }
+    .task-card-name { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+    .task-card-desc { font-size: 11px; opacity: 0.65; line-height: 1.4; }
+    .task-card-footer { display: flex; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+    .task-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: var(--vscode-badge-background, rgba(255,255,255,0.1));
+      opacity: 0.8;
+    }
+    .task-badge.agent { color: var(--vscode-textLink-foreground, #4ec9b0); }
+
+    /* ── Status / Info bar ────────────────────────────────────────────── */
+    .status-bar {
+      padding: 6px 20px;
+      border-top: 1px solid var(--vscode-panel-border, rgba(255,255,255,0.08));
+      font-size: 10px;
+      opacity: 0.55;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--vscode-statusBarItem-remoteBackground, #007acc);
+      flex-shrink: 0;
+    }
+    .status-dot.error { background: #f44747; }
+    .status-dot.ok { background: #4caf50; }
+
+    /* ── Warn banner ──────────────────────────────────────────────────── */
+    .warn-banner {
+      background: var(--vscode-inputValidation-warningBackground, rgba(255,200,0,0.08));
+      border: 1px solid var(--vscode-inputValidation-warningBorder, rgba(255,200,0,0.3));
+      border-radius: 4px;
+      padding: 8px 12px;
+      font-size: 11px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .warn-banner.visible { display: flex; align-items: center; gap: 8px; }
+    .warn-link { color: var(--vscode-textLink-foreground, #4ec9b0); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="tp-layout">
+
+    <!-- Header -->
+    <div class="tp-header">
+      <span class="tp-logo">🚀</span>
+      <span class="tp-brand">TaskPilot</span>
+      <span class="tp-tagline">AI 任务拆解器</span>
+    </div>
+
+    <!-- Body -->
+    <div class="tp-body">
+
+      <!-- API Key warning -->
+      <div class="warn-banner" id="warnBanner">
+        ⚠ 未配置 API Key
+        <span class="warn-link" onclick="openSettings()">前往设置 →</span>
+      </div>
+
+      <!-- Input -->
+      <div class="input-section">
+        <div class="input-label">项目需求</div>
+        <textarea
+          id="ideaInput"
+          placeholder="输入你的大型项目需求...&#10;&#10;例：我要从零搭建一个跨境电商独立站，需要品牌设计、Shopify建站、AI客服、社媒运营全套方案"
+        ></textarea>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls-row">
+        <select id="depthSelect">
+          <option value="simple">快速拆解</option>
+          <option value="detailed" selected>详细拆解</option>
+          <option value="deep">深度拆解</option>
+        </select>
+        <button id="decomposeBtn" onclick="decompose()">
+          ⚡ AI 拆解
+        </button>
+        <button class="secondary" onclick="clearAll()">清空</button>
+        <button class="secondary" onclick="openSettings()" style="margin-left:auto">⚙</button>
+      </div>
+
+      <!-- Streaming output -->
+      <div class="stream-area" id="streamArea">
+        <div class="stream-status" id="streamStatus">🧠 AI 正在分析...</div>
+        <pre class="stream-text" id="streamText"></pre>
+      </div>
+
+      <!-- Task tree -->
+      <div class="task-tree-section" id="taskTreeSection" style="display:none">
+        <div class="section-header">
+          <span class="section-title">任务清单</span>
+          <span class="task-count" id="taskCountBadge">0</span>
+        </div>
+        <div class="task-list" id="taskList"></div>
+      </div>
+
+    </div><!-- .tp-body -->
+
+    <!-- Status bar -->
+    <div class="status-bar">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">就绪</span>
+    </div>
+
+  </div><!-- .tp-layout -->
+
+  <!--
+    NOTE: This <script> tag has its nonce injected by the extension host
+    before serving this HTML. The placeholder {{NONCE}} is replaced in code.
+  -->
+  <script nonce="{{NONCE}}">
+    // ── VS Code API bridge ───────────────────────────────────────────────────
+    const vscode = acquireVsCodeApi();
+    let reqCounter = 0;
+    const pendingCalls = new Map();
+
+    window.addEventListener('message', event => {
+      const msg = event.data;
+      switch (msg.type) {
+        case 'llmResult': {
+          const cb = pendingCalls.get(msg.requestId);
+          if (cb) { pendingCalls.delete(msg.requestId); cb(null, msg.content); }
+          break;
+        }
+        case 'llmError': {
+          const cb = pendingCalls.get(msg.requestId);
+          if (cb) { pendingCalls.delete(msg.requestId); cb(msg.error); }
+          break;
+        }
+        case 'fillInput': {
+          document.getElementById('ideaInput').value = msg.text || '';
+          if (msg.autoDecompose) decompose();
+          break;
+        }
+        case 'focusInput': {
+          document.getElementById('ideaInput').focus();
+          break;
+        }
+        case 'config': {
+          const noKey = !msg.hasApiKey;
+          document.getElementById('warnBanner').classList.toggle('visible', noKey);
+          setStatus(
+            noKey ? 'err' :
+            'ok',
+            msg.model ? `模型: ${msg.model}` : '就绪'
+          );
+          break;
+        }
+        case 'clipboardOk': {
+          setStatus('ok', '✓ 已复制到剪贴板');
+          break;
+        }
+      }
+    });
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    function callLLM(messages) {
+      return new Promise((resolve, reject) => {
+        const id = ++reqCounter;
+        pendingCalls.set(id, (err, content) => err ? reject(new Error(err)) : resolve(content));
+        vscode.postMessage({ type: 'callLLM', requestId: id, messages });
+      });
+    }
+
+    function setStatus(state, text) {
+      const dot = document.getElementById('statusDot');
+      dot.className = 'status-dot' + (state === 'err' ? ' error' : state === 'ok' ? ' ok' : '');
+      document.getElementById('statusText').textContent = text || '就绪';
+    }
+
+    function openSettings() { vscode.postMessage({ type: 'openSettings' }); }
+
+    function clearAll() {
+      document.getElementById('ideaInput').value = '';
+      document.getElementById('streamArea').classList.remove('visible');
+      document.getElementById('streamText').textContent = '';
+      document.getElementById('taskTreeSection').style.display = 'none';
+      document.getElementById('taskList').innerHTML = '';
+      setStatus('', '就绪');
+    }
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ── Core: decompose ───────────────────────────────────────────────────────
+    async function decompose() {
+      const idea = document.getElementById('ideaInput').value.trim();
+      if (!idea) { setStatus('err', '请输入项目需求'); return; }
+
+      const depth = document.getElementById('depthSelect').value;
+      const depthLabel = depth === 'simple' ? '快速' : depth === 'deep' ? '深度' : '详细';
+
+      // Show stream area
+      const streamArea = document.getElementById('streamArea');
+      const streamText = document.getElementById('streamText');
+      const streamStatus = document.getElementById('streamStatus');
+      streamArea.classList.add('visible');
+      streamText.textContent = '';
+      streamStatus.textContent = '🧠 AI 正在分析需求...';
+      document.getElementById('taskTreeSection').style.display = 'none';
+      document.getElementById('decomposeBtn').disabled = true;
+      setStatus('', '分析中...');
+
+      const depthInstructions = {
+        simple: '拆解为 5-8 个高层次任务，每个任务只需简单描述。',
+        detailed: '拆解为 8-12 个详细任务，每个任务包含具体执行步骤和推荐工具。',
+        deep: '深度拆解为 12-20 个任务（含子任务），每个任务包含详细说明、推荐 Agent、Prompt 指令、预计工时。',
+      };
+
+      const systemPrompt = `你是一个专业的项目管理专家，擅长将复杂项目拆解为清晰的AI可执行任务清单。
+请用${depthLabel}模式拆解以下项目：${depthInstructions[depth]}
+
+严格以JSON数组格式输出，每个任务对象包含：
+- name: 任务名称（简洁，15字以内）
+- description: 任务描述（具体说明，50-100字）
+- agent: 推荐工具/Agent（如 Cursor, Claude, Midjourney 等）
+- estimatedHours: 预计工时（数字，单位小时）
+- priority: 优先级（high/medium/low）
+
+只输出JSON数组，不要任何其他说明文字。`;
+
+      try {
+        const content = await callLLM([
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: idea }
+        ]);
+
+        streamText.textContent = content.slice(0, 500) + (content.length > 500 ? '...' : '');
+        streamStatus.textContent = '✓ 分析完成，正在渲染任务树...';
+
+        let tasks = [];
+        try {
+          const match = content.match(/\[[\s\S]*\]/);
+          tasks = match ? JSON.parse(match[0]) : [];
+        } catch (_) {
+          tasks = [];
+        }
+
+        if (tasks.length > 0) {
+          renderTaskTree(tasks);
+          streamArea.classList.remove('visible');
+        }
+
+        setStatus('ok', `✓ 拆解完成：${tasks.length} 个任务`);
+      } catch (err) {
+        streamStatus.textContent = '✗ 错误：' + err.message;
+        setStatus('err', err.message);
+      } finally {
+        document.getElementById('decomposeBtn').disabled = false;
+      }
+    }
+
+    // ── Render task tree ──────────────────────────────────────────────────────
+    function renderTaskTree(tasks) {
+      const section = document.getElementById('taskTreeSection');
+      const list = document.getElementById('taskList');
+      const badge = document.getElementById('taskCountBadge');
+
+      list.innerHTML = '';
+      badge.textContent = tasks.length;
+      section.style.display = 'block';
+
+      const PRIORITY_COLORS = { high: '#f44747', medium: '#e8af34', low: '#6daa45' };
+
+      tasks.forEach((t, i) => {
+        const card = document.createElement('div');
+        card.className = 'task-card';
+        const prioColor = PRIORITY_COLORS[t.priority] || '#888';
+        card.style.borderLeftColor = prioColor;
+
+        card.innerHTML =
+          `<div class="task-card-name">${esc(t.name || '任务 ' + (i + 1))}</div>` +
+          (t.description ? `<div class="task-card-desc">${esc(t.description)}</div>` : '') +
+          `<div class="task-card-footer">` +
+          (t.agent ? `<span class="task-badge agent">🤖 ${esc(t.agent)}</span>` : '') +
+          (t.estimatedHours ? `<span class="task-badge">⏱ ${t.estimatedHours}h</span>` : '') +
+          (t.priority ? `<span class="task-badge">${t.priority === 'high' ? '🔴' : t.priority === 'medium' ? '🟡' : '🟢'} ${esc(t.priority)}</span>` : '') +
+          `</div>`;
+
+        // Click to copy task to clipboard
+        card.title = '点击复制任务 Prompt';
+        card.addEventListener('click', () => {
+          const prompt = `【任务】${t.name}\n\n${t.description || ''}\n\n推荐工具：${t.agent || '通用'}\n预计工时：${t.estimatedHours || '?'}h`;
+          vscode.postMessage({ type: 'copyToClipboard', requestId: ++reqCounter, text: prompt });
+        });
+
+        list.appendChild(card);
+      });
+    }
+
+    // ── Init ──────────────────────────────────────────────────────────────────
+    vscode.postMessage({ type: 'getConfig' });
+    document.getElementById('ideaInput').focus();
+
+    // Keyboard shortcut: Ctrl/Cmd+Enter to decompose
+    document.getElementById('ideaInput').addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        decompose();
+      }
+    });
+  </script>
+</body>
+</html>
